@@ -75,6 +75,9 @@
 </head>
 <body class="min-h-screen flex flex-col selection:bg-indigo-500 selection:text-white">
 
+  <!-- 토스트 알림 컨테이너 -->
+  <div id="toastContainer" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none"></div>
+
   <!-- ==================== 0. Google 로그인 게이트 화면 ==================== -->
   <div id="authView" class="flex-1 flex flex-col items-center justify-center p-4 sm:p-6">
     <!-- 배경 데코레이션 -->
@@ -370,11 +373,6 @@
       onValue, onChildAdded, onChildRemoved, onDisconnect, off
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
-    /**
-     * [필수 설정] 본인의 Firebase 프로젝트 설정값을 아래 객체에 붙여넣으세요.
-     * Firebase 콘솔 -> 프로젝트 설정 -> 내 앱(웹) -> firebaseConfig 복사
-     * Realtime Database가 활성화되어 있고 databaseURL이 반드시 포함되어야 합니다.
-     */
     const firebaseConfig = {
       apiKey: "AIzaSyBHyPQzthirF8MQIruHZXBuLtF02LAwMXY",
       authDomain: "call-room-17a60.firebaseapp.com",
@@ -421,7 +419,6 @@
         statusDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
         statusText.textContent = 'Realtime Database 연결됨';
 
-        // 로그인 상태 감지
         onAuthStateChanged(auth, (user) => {
           currentUser = user;
           if (user) {
@@ -461,14 +458,13 @@
     let isCamOn = true;
     let isScreenSharing = false;
 
-    const peerConnections = new Map();     // remotePeerId -> RTCPeerConnection
-    const remoteStreams = new Map();       // remotePeerId -> MediaStream
-    const participantsData = new Map();    // peerId -> { nickname, micOn, camOn, screenSharing, joinedAt }
-    let activeDbRefs = [];                 // 정리할 RTDB 리스너 refs
+    const peerConnections = new Map();
+    const remoteStreams = new Map();
+    const participantsData = new Map();
+    let activeDbRefs = [];
     let timerInterval = null;
     let callSeconds = 0;
 
-    // WebRTC STUN 서버 설정
     const rtcConfig = {
       iceServers: [
         { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] }
@@ -554,7 +550,6 @@
       authErrorBox.classList.remove('hidden');
     }
 
-    // Google 로그인 버튼
     googleLoginBtn.addEventListener('click', async () => {
       if (!auth || !googleProvider) {
         showAuthError('Firebase 초기화 오류', 'Firebase 인증 모듈이 준비되지 않았습니다.');
@@ -579,7 +574,6 @@
       }
     });
 
-    // 로그아웃 버튼
     logoutBtn.addEventListener('click', async () => {
       if (!auth) return;
       try {
@@ -593,6 +587,7 @@
 
     function showToast(message, type = 'info') {
       const container = document.getElementById('toastContainer');
+      if (!container) return;
       const el = document.createElement('div');
       const colors = {
         info: 'bg-surface-700/95 text-white border-surface-600',
@@ -684,7 +679,6 @@
     }
 
     function updateLocalMediaUI() {
-      // 마이크 UI
       if (isMicOn) {
         toggleMicBtn.classList.remove('bg-rose-600', 'hover:bg-rose-500');
         toggleMicBtn.classList.add('bg-surface-700', 'hover:bg-surface-600');
@@ -697,7 +691,6 @@
         localMicIconBadge.className = 'fa-solid fa-microphone-slash text-rose-400';
       }
 
-      // 카메라 UI
       if (isCamOn && localStream && !isScreenSharing) {
         toggleCamBtn.classList.remove('bg-rose-600', 'hover:bg-rose-500');
         toggleCamBtn.classList.add('bg-surface-700', 'hover:bg-surface-600');
@@ -714,7 +707,6 @@
         localAvatarOverlay.classList.remove('hidden');
       }
 
-      // 화면 공유 UI
       if (isScreenSharing) {
         toggleScreenBtn.classList.remove('bg-surface-700', 'hover:bg-surface-600');
         toggleScreenBtn.classList.add('bg-emerald-600', 'hover:bg-emerald-500');
@@ -728,7 +720,6 @@
       }
     }
 
-    // 내 상태(마이크/카메라/화면공유)를 RTDB에 동기화
     async function syncMyStateToRTDB() {
       if (!isFirebaseReady || !currentRoomCode || !myPeerId) return;
       try {
@@ -758,7 +749,6 @@
       myNickname = nickname;
       myPeerId = generatePeerId();
 
-      // UI 전환
       lobbyView.classList.add('hidden');
       lobbyView.classList.remove('flex');
       roomView.classList.remove('hidden');
@@ -788,7 +778,6 @@
         roomModeBadge.innerHTML = '<i class="fa-solid fa-laptop text-amber-400"></i> 로컬 미리보기';
       }
 
-      // 통화 타이머 시작
       callSeconds = 0;
       callTimer.textContent = '00:00';
       timerInterval = setInterval(() => {
@@ -796,10 +785,8 @@
         callTimer.textContent = formatTimer(callSeconds);
       }, 1000);
 
-      // 카메라/마이크 초기화
       await initLocalMedia();
 
-      // 로컬 참여자 데이터 저장 및 렌더링
       participantsData.clear();
       participantsData.set(myPeerId, {
         uid,
@@ -812,17 +799,14 @@
       });
       renderParticipantsList();
 
-      // Firebase Realtime Database 연동
       if (isFirebaseReady) {
         try {
           const myParticipantRef = ref(db, `rooms/${code}/participants/${myPeerId}`);
           const mySignalsRef = ref(db, `rooms/${code}/signals/${myPeerId}`);
 
-          // 브라우저 종료 또는 네트워크 끊김 시 자동 삭제 등록
           onDisconnect(myParticipantRef).remove();
           onDisconnect(mySignalsRef).remove();
 
-          // 내 정보 등록 (uid, photoURL 포함)
           await set(myParticipantRef, {
             uid,
             nickname: myNickname,
@@ -846,12 +830,10 @@
       }
     }
 
-    // 1. 참여자 실시간 감지 (onChildAdded / onChildRemoved / onValue)
     function subscribeParticipants(code) {
       const participantsRef = ref(db, `rooms/${code}/participants`);
       activeDbRefs.push(participantsRef);
 
-      // 전체 상태 동기화 (마이크/카메라 상태 변경 즉시 반영)
       onValue(participantsRef, (snapshot) => {
         const val = snapshot.val() || {};
         participantsData.clear();
@@ -864,20 +846,17 @@
         renderParticipantsList();
       });
 
-      // 새 참여자 입장 시 WebRTC Offer 전송
       onChildAdded(participantsRef, (snapshot) => {
         const peerId = snapshot.key;
         const info = snapshot.val();
         if (!peerId || peerId === myPeerId) return;
 
         participantsData.set(peerId, info);
-        // 중복 offer 방지를 위해 사전순으로 작은 peerId가 offer 생성
         if (!peerConnections.has(peerId) && myPeerId < peerId) {
           createAndSendOffer(peerId, info.nickname || '참여자');
         }
       });
 
-      // 참여자 퇴장 시 PeerConnection 및 비디오 타일 정리
       onChildRemoved(participantsRef, (snapshot) => {
         const peerId = snapshot.key;
         if (!peerId || peerId === myPeerId) return;
@@ -887,7 +866,6 @@
       });
     }
 
-    // 2. 나에게 도착한 WebRTC 시그널(Offer/Answer/ICE) 수신
     function subscribeMySignals(code) {
       const mySignalsRef = ref(db, `rooms/${code}/signals/${myPeerId}`);
       activeDbRefs.push(mySignalsRef);
@@ -913,7 +891,6 @@
         } catch (err) {
           console.error('시그널 처리 오류:', err);
         } finally {
-          // 처리 완료된 시그널 메시지 삭제 (DB 용량 절약)
           remove(snapshot.ref).catch(() => {});
         }
       });
@@ -935,7 +912,6 @@
       const pc = new RTCPeerConnection(rtcConfig);
       peerConnections.set(remoteId, pc);
 
-      // 현재 전송할 트랙(화면공유 중이면 화면공유 트랙, 아니면 카메라 트랙) 추가
       if (localStream) {
         localStream.getAudioTracks().forEach(track => pc.addTrack(track, localStream));
         const videoTrack = isScreenSharing && screenStream
@@ -946,7 +922,6 @@
         }
       }
 
-      // 원격 트랙 수신 시 비디오 타일 표시
       pc.ontrack = (event) => {
         const [stream] = event.streams;
         if (!stream) return;
@@ -954,7 +929,6 @@
         addOrUpdateRemoteTile(remoteId, remoteName, stream);
       };
 
-      // ICE Candidate 발생 시 RTDB로 전달
       pc.onicecandidate = (event) => {
         if (event.candidate) {
           sendSignal(remoteId, {
@@ -1061,7 +1035,6 @@
       }
     }
 
-    // 참여자 목록 사이드 패널 렌더링 (마이크/카메라 상태 아이콘 포함)
     function renderParticipantsList() {
       const list = Array.from(participantsData.entries()).map(([id, info]) => ({
         id,
@@ -1069,7 +1042,6 @@
         isSelf: id === myPeerId
       }));
 
-      // 본인을 최상단에 배치
       list.sort((a, b) => (a.isSelf ? -1 : b.isSelf ? 1 : (a.joinedAt || 0) - (b.joinedAt || 0)));
 
       participantsCountBadge.textContent = list.length;
@@ -1130,42 +1102,8 @@
       const code = generatedCodeText.textContent.trim();
       enterRoom(code, true);
     });
-    }
-
-    // ----- 폼 제출 이벤트 -----
-    joinForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const code = joinCodeInput.value.trim();
-      const nickname = joinNicknameInput.value.trim();
-
-      if (code.length < 4) {
-        showToast('입장 코드를 정확히 입력해 주세요. (예: 1234-4823)', 'error');
-        joinCodeInput.focus();
-        return;
-      }
-      if (!nickname) {
-        showToast('사용할 닉네임을 입력해 주세요.', 'error');
-        joinNicknameInput.focus();
-        return;
-      }
-      enterRoom(code, nickname, false);
-    });
-
-    createForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const code = generatedCodeText.textContent.trim();
-      const nickname = createNicknameInput.value.trim();
-
-      if (!nickname) {
-        showToast('닉네임을 입력해 주세요.', 'error');
-        createNicknameInput.focus();
-        return;
-      }
-      enterRoom(code, nickname, true);
-    });
 
     // ----- 통화방 컨트롤 버튼 이벤트 -----
-    // 코드 복사 (iFrame 호환 execCommand 사용)
     copyCodeBtn.addEventListener('click', () => {
       const code = roomCodeBadge.textContent;
       const tempInput = document.createElement('input');
@@ -1181,7 +1119,6 @@
       document.body.removeChild(tempInput);
     });
 
-    // 마이크 켜기/끄기
     toggleMicBtn.addEventListener('click', () => {
       if (!localStream) {
         showToast('연결된 마이크 장치가 없습니다.', 'warn');
@@ -1203,7 +1140,6 @@
       showToast(isMicOn ? '마이크가 켜졌습니다.' : '마이크가 음소거되었습니다.');
     });
 
-    // 카메라 켜기/끄기
     toggleCamBtn.addEventListener('click', () => {
       if (isScreenSharing) {
         showToast('화면 공유 중에는 카메라 전환이 제한됩니다.', 'warn');
@@ -1229,7 +1165,6 @@
       showToast(isCamOn ? '카메라가 켜졌습니다.' : '카메라가 꺼졌습니다.');
     });
 
-    // 화면 공유 켜기/끄기
     toggleScreenBtn.addEventListener('click', async () => {
       if (!isScreenSharing) {
         try {
@@ -1294,7 +1229,6 @@
       showToast('화면 공유를 종료했습니다.');
     }
 
-    // 참여자 패널 토글
     toggleParticipantsBtn.addEventListener('click', () => {
       participantsPanel.classList.toggle('hidden');
     });
@@ -1302,14 +1236,12 @@
       participantsPanel.classList.add('hidden');
     });
 
-    // 통화 종료 / 나가기
     leaveCallBtn.addEventListener('click', async () => {
       if (timerInterval) {
         clearInterval(timerInterval);
         timerInterval = null;
       }
 
-      // RTDB에서 본인 데이터 및 시그널 제거
       if (isFirebaseReady && currentRoomCode && myPeerId) {
         try {
           await remove(ref(db, `rooms/${currentRoomCode}/participants/${myPeerId}`));
@@ -1319,17 +1251,14 @@
         }
       }
 
-      // 모든 RTDB 리스너 해제
       activeDbRefs.forEach(r => off(r));
       activeDbRefs = [];
 
-      // PeerConnections 종료
       for (const remoteId of Array.from(peerConnections.keys())) {
         closePeerConnection(remoteId);
       }
       participantsData.clear();
 
-      // 미디어 트랙 종료
       if (screenStream) {
         screenStream.getTracks().forEach(t => t.stop());
         screenStream = null;
@@ -1341,7 +1270,6 @@
       isScreenSharing = false;
       localVideo.srcObject = null;
 
-      // 로비 화면으로 복귀
       currentRoomCode = '';
       participantsPanel.classList.add('hidden');
       roomView.classList.add('hidden');
